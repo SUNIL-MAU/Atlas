@@ -28,4 +28,8 @@ atlas/
 
 
 
-uv run pytest -v        
+uv run pytest -v     
+uv run alembic init -t async migrations  
+uv run alembic revision --autogenerate -m "create document tables" 
+
+uv run uvicorn atlas.main:app --reload --app-dir src

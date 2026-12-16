@@ -11,3 +11,7 @@ build/
 *.egg-info/
 .env
 .DS_Store
+.env
+.env.test
+.env.*
+!.env.example
