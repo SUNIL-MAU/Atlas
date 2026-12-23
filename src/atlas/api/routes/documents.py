@@ -1,15 +1,17 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from atlas.db.session import get_db
+from atlas.documents.ingestion import DocumentIngestionService
 from atlas.documents.schemas import (
     DocumentCreate,
     DocumentListResponse,
     DocumentResponse,
 )
 from atlas.documents.service import DocumentService
+from atlas.documents.validator import DocumentValidationError
 
 router = APIRouter(
     prefix="/documents",
@@ -17,6 +19,7 @@ router = APIRouter(
 )
 
 document_service = DocumentService()
+ingestion_service = DocumentIngestionService()
 
 
 @router.post(
@@ -84,3 +87,37 @@ async def get_document(
         )
 
     return document
+
+
+@router.post(
+    "/upload",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_document(
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_db),
+):
+    if not file.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Filename is required",
+        )
+
+    try:
+        document = await ingestion_service.ingest(
+            session=session,
+            source=file.file,
+            filename=file.filename,
+        )
+
+        return document
+
+    except DocumentValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    finally:
+        await file.close()

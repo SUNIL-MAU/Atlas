@@ -1,8 +1,8 @@
 import asyncio
+import os
 import sys
 from logging.config import fileConfig
 from pathlib import Path
-import os
 
 from alembic import context
 from sqlalchemy import pool
@@ -13,12 +13,12 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from atlas.config import settings
+from atlas.db import models
 from atlas.db.base import Base
-from atlas.db import models  # noqa: F401, E402
 
 config = context.config
 DATABASE_URL = os.getenv(
-    "ATLAS_TEST_DATABASE_URL",
+    "ATLAS_DATABASE_URL",
     settings.database_url,
 )
 

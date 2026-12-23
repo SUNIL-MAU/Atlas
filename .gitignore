@@ -1,17 +1,27 @@
+
+# Python
 .venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
+
+# Testing and linting
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
 htmlcov/
+
+# Build artifacts
 dist/
 build/
-*.egg-info/
-.env
-.DS_Store
-.env
-.env.test
+
+# Environment files
 .env.*
 !.env.example
+
+# Uploaded documents
+.storage/*
+
+# OS
+.DS_Store
