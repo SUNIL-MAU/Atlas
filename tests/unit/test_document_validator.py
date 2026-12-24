@@ -64,7 +64,7 @@ def test_rejects_invalid_docx(validator):
 
 
 def test_accepts_valid_txt(validator):
-    content = "Atlas maintenance manual".encode("utf-8")
+    content = b"Atlas maintenance manual"
 
     extension, size = validator.validate(
         BytesIO(content),

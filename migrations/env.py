@@ -9,12 +9,13 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from atlas.config import settings
+from atlas.db.base import Base
+from atlas.db.models import *  # noqa: F403
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
-from atlas.config import settings
-from atlas.db.models import *
-from atlas.db.base import Base
 
 config = context.config
 DATABASE_URL = os.getenv(

@@ -43,6 +43,26 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI requires these calls in parameter defaults. They are not mutable defaults.
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Cookie",
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
+    "fastapi.Security",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# .env.test must load before the application is imported.
+"tests/conftest.py" = ["E402"]
+# Alembic always imports op/sa, and generated constraint SQL can exceed 100 characters.
+"migrations/versions/*.py" = ["E501", "F401"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
