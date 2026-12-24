@@ -17,11 +17,12 @@ dist/
 build/
 
 # Environment files
-.env.*
+.env
+.env.test
 !.env.example
 
 # Uploaded documents
-.storage/*
+.storage
 
 # OS
 .DS_Store

@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -17,13 +18,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from atlas.db.base import Base
 
+if TYPE_CHECKING:
+    from atlas.db.models.processing import DocumentProcessingJob
+
 
 class Document(Base):
     __tablename__ = "documents"
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('processing', 'active', 'failed')",
+            "status IN ('processing', 'active', 'failed')",  # ocr need to implement
             name="valid_status",
         ),
     )
@@ -128,4 +132,12 @@ class DocumentVersion(Base):
 
     document: Mapped["Document"] = relationship(
         back_populates="versions",
+    )
+
+    processing_jobs: Mapped[list["DocumentProcessingJob"]] = relationship(
+        "DocumentProcessingJob",
+        back_populates="document_version",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="DocumentProcessingJob.attempt_number",
     )

@@ -13,7 +13,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from atlas.config import settings
-from atlas.db import models
+from atlas.db.models import *
 from atlas.db.base import Base
 
 config = context.config
