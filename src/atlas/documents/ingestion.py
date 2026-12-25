@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import BinaryIO
 
@@ -8,6 +9,8 @@ from atlas.config import settings
 from atlas.documents.service import DocumentService
 from atlas.documents.validator import DocumentValidator
 from atlas.storage.local import LocalStorage
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentIngestionService:
@@ -38,8 +41,9 @@ class DocumentIngestionService:
         )
 
         try:
-            # 3. Register document and first version in PostgreSQL.
-            document = await self.document_service.create_document(
+            # 3. Register document, version and queued job
+            #    in one database transaction.
+            document = await self.document_service.create_document_with_processing_job(
                 session=session,
                 filename=Path(filename).name,
                 file_type=extension.lstrip("."),
@@ -50,8 +54,27 @@ class DocumentIngestionService:
             return document
 
         except Exception:
-            # 4. Database operation failed. Remove orphaned file.
-            run_in_threadpool(settings.storage_dir, stored_file.storage_path).unlink(
-                missing_ok=True
-            )
+            # 4. Database operation failed. Remove the orphaned file.
+            try:
+                storage_root = Path(settings.storage_dir).resolve()
+                file_path = (storage_root / stored_file.storage_path).resolve()
+
+                # Never delete a path outside the storage directory.
+                if file_path.is_relative_to(storage_root):
+                    await run_in_threadpool(
+                        file_path.unlink,
+                        missing_ok=True,
+                    )
+                else:
+                    logger.error(
+                        "Refusing to delete file outside storage directory: %s",
+                        file_path,
+                    )
+
+            except OSError:
+                logger.exception(
+                    "Failed to clean up uploaded file: %s",
+                    stored_file.storage_path,
+                )
+
             raise

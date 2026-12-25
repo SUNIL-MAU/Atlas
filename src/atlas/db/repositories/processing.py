@@ -1,9 +1,11 @@
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from atlas.db.models.processing import DocumentProcessingJob
+from atlas.documents.lifecycle import validate_transition
 
 
 class ProcessingJobRepository:
@@ -24,6 +26,44 @@ class ProcessingJobRepository:
 
         await session.flush()
         await session.refresh(job)
+
+        return job
+
+    async def claim_next_queued(
+        self,
+        session: AsyncSession,
+    ) -> DocumentProcessingJob | None:
+        """
+        Atomically claim the oldest available queued processing job.
+
+        The caller owns the transaction and must commit before
+        starting document parsing.
+        """
+
+        result = await session.execute(
+            select(DocumentProcessingJob)
+            .where(DocumentProcessingJob.status == "queued")
+            .order_by(
+                DocumentProcessingJob.created_at.asc(),
+                DocumentProcessingJob.id.asc(),
+            )
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+
+        job = result.scalar_one_or_none()
+
+        if job is None:
+            return None
+
+        validate_transition(job.status, "processing")
+
+        job.status = "processing"
+        job.started_at = datetime.now(UTC)
+        job.error_code = None
+        job.error_message = None
+
+        await session.flush()
 
         return job
 

@@ -18,9 +18,9 @@ lint:
 format-check:
 	uv run ruff format --check .
 
-check: lint format-check test
-
 test-integration:
 	set -a && . ./.env.test && set +a && \
 	uv run alembic upgrade head && \
 	uv run pytest tests/integration -v
+
+check: test test-unit test-api lint format-check test coverage test-integration
