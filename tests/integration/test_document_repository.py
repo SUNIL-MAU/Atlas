@@ -14,14 +14,12 @@ async def test_create_document(db_session):
 
     document = Document(
         filename="boiler_manual.pdf",
-        file_type="pdf",
     )
 
     created = await repository.create(db_session, document)
 
     assert created.id is not None
     assert created.filename == "boiler_manual.pdf"
-    assert created.file_type == "pdf"
     assert created.status == "processing"
 
 
@@ -32,7 +30,6 @@ async def test_get_document_by_id(db_session):
 
     document = Document(
         filename="pump_manual.pdf",
-        file_type="pdf",
     )
 
     created = await repository.create(db_session, document)
@@ -67,12 +64,10 @@ async def test_list_documents(db_session):
 
     first = Document(
         filename="boiler_manual.pdf",
-        file_type="pdf",
     )
 
     second = Document(
         filename="pump_manual.pdf",
-        file_type="pdf",
     )
 
     await repository.create(db_session, first)
@@ -92,7 +87,6 @@ async def test_list_documents(db_session):
 async def test_document_version_has_foreign_key(db_session):
     document = Document(
         filename="compressor_manual.pdf",
-        file_type="pdf",
     )
 
     db_session.add(document)
@@ -100,6 +94,7 @@ async def test_document_version_has_foreign_key(db_session):
 
     version = DocumentVersion(
         document_id=document.id,
+        file_type="pdf",
         version_number=1,
         checksum="a" * 64,
         storage_path="documents/compressor/v1.pdf",
@@ -110,6 +105,7 @@ async def test_document_version_has_foreign_key(db_session):
 
     assert version.id is not None
     assert version.document_id == document.id
+    assert version.file_type == "pdf"
 
 
 @pytest.mark.integration
@@ -117,7 +113,6 @@ async def test_document_version_has_foreign_key(db_session):
 async def test_duplicate_document_version_number_is_rejected(db_session):
     document = Document(
         filename="motor_manual.pdf",
-        file_type="pdf",
     )
 
     db_session.add(document)
@@ -125,6 +120,7 @@ async def test_duplicate_document_version_number_is_rejected(db_session):
 
     first_version = DocumentVersion(
         document_id=document.id,
+        file_type="pdf",
         version_number=1,
         checksum="a" * 64,
         storage_path="documents/motor/v1.pdf",
@@ -135,6 +131,7 @@ async def test_duplicate_document_version_number_is_rejected(db_session):
 
     duplicate_version = DocumentVersion(
         document_id=document.id,
+        file_type="pdf",
         version_number=1,
         checksum="b" * 64,
         storage_path="documents/motor/duplicate.pdf",

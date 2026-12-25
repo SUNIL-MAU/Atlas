@@ -20,6 +20,7 @@ class DocumentCreate(BaseModel):
 
 class DocumentVersionResponse(BaseModel):
     id: uuid.UUID
+    file_type: Literal["pdf", "docx", "txt"]
     version_number: int
     checksum: str
     uploaded_at: datetime
@@ -30,7 +31,6 @@ class DocumentVersionResponse(BaseModel):
 class DocumentResponse(BaseModel):
     id: uuid.UUID
     filename: str
-    file_type: str
     status: str
     created_at: datetime
     updated_at: datetime

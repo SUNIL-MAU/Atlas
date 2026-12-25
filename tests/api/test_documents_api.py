@@ -25,11 +25,12 @@ async def test_create_document_returns_201(api_client):
     data = response.json()
 
     assert data["filename"] == "boiler_manual.pdf"
-    assert data["file_type"] == "pdf"
+    assert "file_type" not in data
     assert data["status"] == "processing"
 
     assert len(data["versions"]) == 1
     assert data["versions"][0]["version_number"] == 1
+    assert data["versions"][0]["file_type"] == "pdf"
 
 
 @pytest.mark.api
@@ -89,7 +90,6 @@ async def test_get_document_returns_document_with_versions(
 ):
     document = Document(
         filename="pump_manual.pdf",
-        file_type="pdf",
     )
 
     db_session.add(document)
@@ -97,6 +97,7 @@ async def test_get_document_returns_document_with_versions(
 
     version = DocumentVersion(
         document_id=document.id,
+        file_type="pdf",
         version_number=1,
         checksum="b" * 64,
         storage_path="documents/pump/v1.pdf",
@@ -116,6 +117,7 @@ async def test_get_document_returns_document_with_versions(
     assert data["id"] == str(document.id)
     assert data["filename"] == "pump_manual.pdf"
     assert len(data["versions"]) == 1
+    assert data["versions"][0]["file_type"] == "pdf"
 
 
 @pytest.mark.api
@@ -126,12 +128,10 @@ async def test_list_documents_returns_paginated_results(
 ):
     first = Document(
         filename="boiler_manual.pdf",
-        file_type="pdf",
     )
 
     second = Document(
         filename="pump_manual.pdf",
-        file_type="pdf",
     )
 
     db_session.add_all([first, second])

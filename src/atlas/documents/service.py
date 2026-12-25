@@ -22,7 +22,6 @@ class DocumentService:
         async with session.begin():
             document = Document(
                 filename=filename,
-                file_type=file_type,
             )
 
             document = await self.repository.create(
@@ -32,6 +31,7 @@ class DocumentService:
 
             version = DocumentVersion(
                 document_id=document.id,
+                file_type=file_type,
                 version_number=1,
                 checksum=checksum,
                 storage_path=storage_path,

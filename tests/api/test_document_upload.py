@@ -24,9 +24,10 @@ async def test_upload_pdf_creates_document(api_client):
     data = response.json()
 
     assert data["filename"] == "boiler_manual.pdf"
-    assert data["file_type"] == "pdf"
+    assert "file_type" not in data
     assert data["status"] == "processing"
     assert len(data["versions"]) == 1
+    assert data["versions"][0]["file_type"] == "pdf"
     assert data["versions"][0]["checksum"]
 
 

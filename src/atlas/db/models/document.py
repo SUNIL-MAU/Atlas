@@ -27,7 +27,7 @@ class Document(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('processing', 'active', 'failed')",  # ocr need to implement
+            "status IN ('processing', 'active', 'failed')",
             name="valid_status",
         ),
     )
@@ -40,11 +40,6 @@ class Document(Base):
 
     filename: Mapped[str] = mapped_column(
         String(255),
-        nullable=False,
-    )
-
-    file_type: Mapped[str] = mapped_column(
-        String(20),
         nullable=False,
     )
 
@@ -94,6 +89,10 @@ class DocumentVersion(Base):
             "version_number >= 1",
             name="positive_version_number",
         ),
+        CheckConstraint(
+            "file_type IN ('pdf', 'docx', 'txt')",
+            name="valid_document_version_file_type",
+        ),
         Index("ix_document_versions_document_id", "document_id"),
     )
 
@@ -106,6 +105,11 @@ class DocumentVersion(Base):
     document_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    file_type: Mapped[str] = mapped_column(
+        String(10),
         nullable=False,
     )
 
