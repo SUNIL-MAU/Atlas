@@ -68,5 +68,16 @@ List test tables	     docker compose exec postgres psql -U atlas_user -d atlas_t
 View documents	          docker compose exec postgres psql -U atlas_user -d atlas_dev -c "SELECT * FROM documents;"
 View document versions	docker compose exec postgres psql -U atlas_user -d atlas_dev -c "SELECT * FROM document_versions;"
 
+docker compose exec postgres psql -U atlas_user -d atlas_test -c "SELECT                   
+    id,
+    document_version_id,
+    status,
+    parser_name,
+    extracted_char_count,
+    started_at,
+    completed_at
+FROM document_processing_jobs
+ORDER BY created_at DESC;"
+
 
 uv run ruff check src/atlas/db/models/

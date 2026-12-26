@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,6 +66,59 @@ class ProcessingJobRepository:
         await session.flush()
 
         return job
+
+    async def recover_stale_jobs(
+        self,
+        session: AsyncSession,
+        timeout_seconds: int,
+        batch_size: int = 100,
+    ) -> list[DocumentProcessingJob]:
+        """
+        Mark processing jobs as timed out when they exceed
+        the configured processing timeout.
+
+        The caller owns the transaction and must commit
+        the recovered jobs.
+        """
+
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be greater than zero")
+
+        if batch_size <= 0:
+            raise ValueError("batch_size must be greater than zero")
+
+        now = datetime.now(UTC)
+        timeout_threshold = now - timedelta(seconds=timeout_seconds)
+
+        result = await session.execute(
+            select(DocumentProcessingJob)
+            .where(
+                DocumentProcessingJob.status == "processing",
+                DocumentProcessingJob.started_at <= timeout_threshold,
+            )
+            .order_by(
+                DocumentProcessingJob.started_at.asc(),
+                DocumentProcessingJob.id.asc(),
+            )
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+        )
+
+        stale_jobs = list(result.scalars().all())
+
+        for job in stale_jobs:
+            validate_transition(job.status, "timed_out")
+
+            job.status = "timed_out"
+            job.completed_at = now
+            job.error_code = "WORKER_TIMEOUT"
+            job.error_message = (
+                f"Processing exceeded the configured timeout of {timeout_seconds} seconds."
+            )
+
+        await session.flush()
+
+        return stale_jobs
 
     async def update(
         self,

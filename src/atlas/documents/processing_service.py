@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -62,39 +63,46 @@ class ProcessingService:
 
         await session.flush()
 
-    async def process_document(
+    async def process_claimed_job(
         self,
         session: AsyncSession,
-        document_version: DocumentVersion,
+        job_id: uuid.UUID,
     ) -> DocumentProcessingJob:
+        """
+        Execute an existing job that has already been claimed
+        by a worker.
 
-        # Capture values before committing.
-        storage_path = document_version.storage_path
-        version_id = document_version.id
+        This method never creates another processing job.
+        """
 
-        # Transaction A: create and start one processing job.
-        job = await self.job_repository.create(
+        job = await self.job_repository.get_by_id(
             session=session,
-            document_version_id=version_id,
-            attempt_number=1,
+            job_id=job_id,
         )
 
-        job_id = job.id
+        if job is None:
+            raise RuntimeError(f"Processing job not found: {job_id}")
 
-        await self._transition(
-            session=session,
-            job=job,
-            new_status="processing",
-        )
-
-        # Persist processing status before parsing.
-        await session.commit()
+        if job.status != "processing":
+            raise ValueError(f"Cannot execute job with status: {job.status}")
 
         try:
-            # Resolve the original file after job creation.
+            # 1. Retrieve the associated document version.
+            version = await session.get(
+                DocumentVersion,
+                job.document_version_id,
+            )
+
+            if version is None:
+                raise RuntimeError("Document version not found for processing job")
+
+            storage_path = version.storage_path
+            file_type = version.file_type
+
+            # 2. Resolve the original document.
             file_path = self._resolve_file_path(storage_path)
 
-            # Parsing is synchronous, so execute it in a threadpool.
+            # 3. Execute synchronous parsing outside the event loop.
             extracted_document = await run_in_threadpool(
                 self.parser.parse,
                 file_path,
@@ -103,20 +111,10 @@ class ProcessingService:
             extracted_text = extracted_document.full_text
             extracted_char_count = len(extracted_text)
 
-            # Reload the job after the previous commit.
-            job = await self.job_repository.get_by_id(
-                session=session,
-                job_id=job_id,
-            )
-
-            if job is None:
-                raise RuntimeError("Processing job disappeared during execution")
-
-            # Determine parser name from the actual file extension.
-            file_type = file_path.suffix.lower().lstrip(".")
+            # 4. Record parser information.
             job.parser_name = self._parser_name(file_type)
 
-            # Empty extraction is not successful processing.
+            # 5. Handle empty extraction.
             if not extracted_text.strip():
                 await self._transition(
                     session=session,
@@ -129,32 +127,32 @@ class ProcessingService:
                 await session.commit()
                 return job
 
-            # Transaction B: persist blocks and final status together.
+            # 6. Persist extracted blocks.
             await self.block_repository.create_many(
                 session=session,
-                processing_job_id=job_id,
+                processing_job_id=job.id,
                 extracted_document=extracted_document,
             )
 
             job.extracted_char_count = extracted_char_count
 
+            # 7. Mark processing as successful.
             await self._transition(
                 session=session,
                 job=job,
                 new_status="succeeded",
             )
 
-            # Both block persistence and succeeded status are committed
-            # atomically.
+            # Blocks and final job status commit together.
             await session.commit()
 
             return job
 
         except Exception as exc:
-            # Undo any incomplete block persistence or status update.
+            # Roll back incomplete processing changes.
             await session.rollback()
 
-            # Record failure in a new transaction.
+            # Reload the existing job.
             failed_job = await self.job_repository.get_by_id(
                 session=session,
                 job_id=job_id,
@@ -174,6 +172,40 @@ class ProcessingService:
             await session.commit()
 
             return failed_job
+
+    async def process_document(
+        self,
+        session: AsyncSession,
+        document_version: DocumentVersion,
+    ) -> DocumentProcessingJob:
+        """
+        Compatibility method for existing direct-processing tests.
+
+        Production workers should use process_claimed_job().
+        """
+
+        version_id = document_version.id
+
+        job = await self.job_repository.create(
+            session=session,
+            document_version_id=version_id,
+            attempt_number=1,
+        )
+
+        job_id = job.id
+
+        await self._transition(
+            session=session,
+            job=job,
+            new_status="processing",
+        )
+
+        await session.commit()
+
+        return await self.process_claimed_job(
+            session=session,
+            job_id=job_id,
+        )
 
     @staticmethod
     def _parser_name(file_type: str) -> str:
