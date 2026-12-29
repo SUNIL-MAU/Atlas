@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -149,10 +150,16 @@ class ProcessingService:
             return job
 
         except Exception as exc:
-            # Roll back incomplete processing changes.
+            # Database failures are not document-processing failures.
+            # Roll back and let the worker handle the infrastructure error.
+            if isinstance(exc, SQLAlchemyError):
+                await session.rollback()
+                raise
+
+            # Roll back incomplete extraction and persistence changes.
             await session.rollback()
 
-            # Reload the existing job.
+            # Reload the job because rollback expires the previous ORM state.
             failed_job = await self.job_repository.get_by_id(
                 session=session,
                 job_id=job_id,
@@ -161,6 +168,7 @@ class ProcessingService:
             if failed_job is None:
                 raise RuntimeError("Processing job disappeared during execution") from exc
 
+            # Record the failed attempt first.
             await self._transition(
                 session=session,
                 job=failed_job,
@@ -168,6 +176,16 @@ class ProcessingService:
                 error_code=type(exc).__name__,
                 error_message=str(exc)[:2000],
             )
+
+            # Schedule another attempt only for retryable errors.
+            if self._is_retryable_error(exc):
+                await self.job_repository.schedule_retry(
+                    session=session,
+                    job=failed_job,
+                    max_attempts=settings.processing_max_attempts,
+                    base_delay_seconds=(settings.processing_retry_base_delay_seconds),
+                    max_delay_seconds=(settings.processing_retry_max_delay_seconds),
+                )
 
             await session.commit()
 
@@ -206,6 +224,19 @@ class ProcessingService:
             session=session,
             job_id=job_id,
         )
+
+    @staticmethod
+    def _is_retryable_error(exc: Exception) -> bool:
+        """
+        Decide whether a processing failure may succeed on another attempt.
+
+        Missing files and permission errors are permanent failures.
+        Temporary I/O errors and timeouts may be retried.
+        """
+        if isinstance(exc, (FileNotFoundError, PermissionError)):
+            return False
+
+        return isinstance(exc, (TimeoutError, ConnectionError, OSError))
 
     @staticmethod
     def _parser_name(file_type: str) -> str:

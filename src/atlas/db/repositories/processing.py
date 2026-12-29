@@ -120,6 +120,111 @@ class ProcessingJobRepository:
 
         return stale_jobs
 
+    async def schedule_retry(
+        self,
+        session: AsyncSession,
+        job: DocumentProcessingJob,
+        max_attempts: int,
+        base_delay_seconds: int,
+        max_delay_seconds: int,
+    ) -> bool:
+        """
+        Schedule another attempt for a retryable failed job.
+
+        Returns False when the attempt limit has been reached.
+        The caller owns the transaction.
+        """
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+
+        if base_delay_seconds <= 0:
+            raise ValueError("base_delay_seconds must be greater than zero")
+
+        if max_delay_seconds <= 0:
+            raise ValueError("max_delay_seconds must be greater than zero")
+
+        if job.status not in {"failed", "timed_out"}:
+            raise ValueError(f"Cannot schedule retry for job with status: {job.status}")
+
+        if job.attempt_number >= max_attempts:
+            return False
+
+        delay_seconds = min(
+            base_delay_seconds * (2 ** (job.attempt_number - 1)),
+            max_delay_seconds,
+        )
+
+        validate_transition(job.status, "retrying")
+
+        job.status = "retrying"
+        job.next_retry_at = datetime.now(UTC) + timedelta(seconds=delay_seconds)
+
+        await session.flush()
+
+        return True
+
+    async def schedule_due_retries(
+        self,
+        session: AsyncSession,
+        max_attempts: int,
+        batch_size: int = 100,
+    ) -> list[DocumentProcessingJob]:
+        """
+        Create new queued attempts for retries whose scheduled time
+        has arrived.
+
+        The caller owns the transaction and must commit the new jobs.
+        """
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+
+        if batch_size <= 0:
+            raise ValueError("batch_size must be greater than zero")
+
+        now = datetime.now(UTC)
+
+        result = await session.execute(
+            select(DocumentProcessingJob)
+            .where(
+                DocumentProcessingJob.status == "retrying",
+                DocumentProcessingJob.next_retry_at.is_not(None),
+                DocumentProcessingJob.next_retry_at <= now,
+            )
+            .order_by(
+                DocumentProcessingJob.next_retry_at.asc(),
+                DocumentProcessingJob.id.asc(),
+            )
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+        )
+
+        due_jobs = list(result.scalars().all())
+        new_jobs: list[DocumentProcessingJob] = []
+
+        for previous_job in due_jobs:
+            # Defensive check: do not exceed the configured attempt limit.
+            if previous_job.attempt_number >= max_attempts:
+                previous_job.next_retry_at = None
+                continue
+
+            next_job = DocumentProcessingJob(
+                document_version_id=previous_job.document_version_id,
+                attempt_number=previous_job.attempt_number + 1,
+                status="queued",
+            )
+
+            session.add(next_job)
+
+            # Clearing this value marks the retry as dispatched.
+            # It prevents another scheduler pass from creating a duplicate.
+            previous_job.next_retry_at = None
+
+            new_jobs.append(next_job)
+
+        await session.flush()
+
+        return new_jobs
+
     async def update(
         self,
         session: AsyncSession,

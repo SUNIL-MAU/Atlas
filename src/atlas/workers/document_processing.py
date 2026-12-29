@@ -15,6 +15,7 @@ class DocumentProcessingWorker:
         poll_interval_seconds: float = 2.0,
         timeout_seconds: int = settings.processing_job_timeout_seconds,
         recovery_batch_size: int = settings.processing_recovery_batch_size,
+        retry_batch_size: int = settings.processing_retry_batch_size,
     ) -> None:
         if poll_interval_seconds <= 0:
             raise ValueError("poll_interval_seconds must be greater than zero")
@@ -25,9 +26,13 @@ class DocumentProcessingWorker:
         if recovery_batch_size <= 0:
             raise ValueError("recovery_batch_size must be greater than zero")
 
+        if retry_batch_size <= 0:
+            raise ValueError("retry_batch_size must be greater than zero")
+
         self.poll_interval_seconds = poll_interval_seconds
         self.timeout_seconds = timeout_seconds
         self.recovery_batch_size = recovery_batch_size
+        self.retry_batch_size = retry_batch_size
 
         self.job_repository = ProcessingJobRepository()
         self.processing_service = ProcessingService()
@@ -51,7 +56,31 @@ class DocumentProcessingWorker:
                         [str(job.id) for job in recovered_jobs],
                     )
 
-                # Step 2: Claim the next available queued job.
+                # Step 2: Schedule retries for recovered jobs.
+                for job in recovered_jobs:
+                    await self.job_repository.schedule_retry(
+                        session=session,
+                        job=job,
+                        max_attempts=settings.processing_max_attempts,
+                        base_delay_seconds=(settings.processing_retry_base_delay_seconds),
+                        max_delay_seconds=(settings.processing_retry_max_delay_seconds),
+                    )
+
+                # Step 3: Dispatch retries whose scheduled time has arrived.
+                new_retry_jobs = await self.job_repository.schedule_due_retries(
+                    session=session,
+                    max_attempts=settings.processing_max_attempts,
+                    batch_size=self.retry_batch_size,
+                )
+
+                if new_retry_jobs:
+                    logger.info(
+                        "Dispatched %d retry job(s): %s",
+                        len(new_retry_jobs),
+                        [str(job.id) for job in new_retry_jobs],
+                    )
+
+                # Step 4: Claim the next available queued job.
                 job = await self.job_repository.claim_next_queued(session)
 
                 if job is not None:

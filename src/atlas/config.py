@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     processing_job_timeout_seconds: int = 900
     processing_recovery_batch_size: int = 100
 
+    # Retry configuration
+    processing_max_attempts: int = 3
+    processing_retry_base_delay_seconds: int = 30
+    processing_retry_max_delay_seconds: int = 300
+    processing_retry_batch_size: int = 100
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILES[ENVIRONMENT],
         env_file_encoding="utf-8",
