@@ -1,12 +1,9 @@
 import os
-from pathlib import Path
 
-from dotenv import load_dotenv
+# Always use the isolated test environment when running pytest.
+os.environ["ATLAS_ENV"] = "test"
 
 # Load test environment before importing the Atlas application.
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(PROJECT_ROOT / ".env.test", override=True)
-
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
@@ -18,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from atlas.config import settings
 from atlas.db.session import get_db
 from atlas.main import app
 
@@ -39,10 +37,10 @@ def sample_document():
 
 @pytest_asyncio.fixture(scope="function")
 async def test_engine():
-    database_url = os.getenv("ATLAS_TEST_DATABASE_URL")
+    database_url = settings.database_url
 
     if not database_url:
-        raise RuntimeError("ATLAS_TEST_DATABASE_URL must point to an isolated test database.")
+        raise RuntimeError("DATABASE_URL must point to the isolated atlas_test database.")
 
     # Safety check: never allow integration tests to use another database.
     url = make_url(database_url)

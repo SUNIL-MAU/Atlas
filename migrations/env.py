@@ -1,5 +1,5 @@
 import asyncio
-import os
+
 import sys
 from logging.config import fileConfig
 from pathlib import Path
@@ -18,10 +18,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 
 config = context.config
-DATABASE_URL = os.getenv(
-    "ATLAS_DATABASE_URL",
-    settings.database_url,
-)
+DATABASE_URL = settings.database_url
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

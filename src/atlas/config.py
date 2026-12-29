@@ -1,4 +1,19 @@
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENVIRONMENT = os.getenv("ATLAS_ENV", "dev")
+
+ENV_FILES = {
+    "dev": ".env",
+    "test": ".env.test",
+    "production": ".env.production",
+}
+
+if ENVIRONMENT not in ENV_FILES:
+    raise ValueError(
+        f"Unsupported ATLAS_ENV: {ENVIRONMENT}. Expected one of: {', '.join(ENV_FILES)}"
+    )
 
 
 class Settings(BaseSettings):
@@ -12,7 +27,7 @@ class Settings(BaseSettings):
     processing_recovery_batch_size: int = 100
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILES[ENVIRONMENT],
         env_file_encoding="utf-8",
         extra="ignore",
     )

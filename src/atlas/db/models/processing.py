@@ -70,6 +70,11 @@ class DocumentProcessingJob(Base):
             "status",
             "created_at",
         ),
+        Index(
+            "ix_processing_jobs_status_next_retry_at",
+            "status",
+            "next_retry_at",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -140,6 +145,11 @@ class DocumentProcessingJob(Base):
     )
 
     completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    next_retry_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
