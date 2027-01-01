@@ -81,3 +81,12 @@ ORDER BY created_at DESC;"
 
 
 uv run ruff check src/atlas/db/models/
+
+To generate migration:
+ATLAS_ENV=dev uv run alembic revision --autogenerate -m "add processing job claim token"
+
+To migrate updated schema:
+ATLAS_ENV=dev uv run alembic upgrade head
+
+To check the current migration:
+ATLAS_ENV=dev uv run alembic current

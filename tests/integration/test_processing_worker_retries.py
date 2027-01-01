@@ -74,10 +74,19 @@ async def test_worker_dispatches_and_claims_due_retry(
 
         # We test scheduling and claiming here, not document parsing.
         # The processing service is replaced with a lightweight async stub.
-        processed_job_ids = []
+        processed_jobs = []
 
-        async def fake_process_claimed_job(session, job_id):
-            processed_job_ids.append(job_id)
+        async def fake_process_claimed_job(
+            session,
+            job_id,
+            claim_token,
+        ):
+            processed_jobs.append(
+                {
+                    "job_id": job_id,
+                    "claim_token": claim_token,
+                }
+            )
             return SimpleNamespace(status="succeeded")
 
         worker.processing_service.process_claimed_job = fake_process_claimed_job
@@ -86,7 +95,7 @@ async def test_worker_dispatches_and_claims_due_retry(
         result = await worker.run_once()
 
         assert result is True
-        assert len(processed_job_ids) == 1
+        assert len(processed_jobs) == 1
 
         # Step 4: Verify the database state.
         async with session_factory() as verify_session:
@@ -109,8 +118,11 @@ async def test_worker_dispatches_and_claims_due_retry(
 
             assert retry_job.attempt_number == 2
             assert retry_job.status == "processing"
+            assert retry_job.claim_token is not None
 
-            assert processed_job_ids == [retry_job.id]
+            # Verify the worker passed the correct job ID and ownership token.
+            assert processed_jobs[0]["job_id"] == retry_job.id
+            assert processed_jobs[0]["claim_token"] == retry_job.claim_token
 
     finally:
         # Remove committed test data.

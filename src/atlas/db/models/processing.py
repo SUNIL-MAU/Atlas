@@ -106,6 +106,11 @@ class DocumentProcessingJob(Base):
         server_default="queued",
     )
 
+    claim_token: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        nullable=True,
+    )
+
     parser_name: Mapped[str | None] = mapped_column(
         String(50),
         nullable=True,

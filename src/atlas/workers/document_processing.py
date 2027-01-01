@@ -4,7 +4,10 @@ import logging
 from atlas.config import settings
 from atlas.db.repositories.processing import ProcessingJobRepository
 from atlas.db.session import AsyncSessionFactory
-from atlas.documents.processing_service import ProcessingService
+from atlas.documents.processing_service import (
+    LostJobOwnershipError,
+    ProcessingService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,7 @@ class DocumentProcessingWorker:
 
     async def run_once(self) -> bool:
         job_id = None
+        claim_token = None
 
         async with AsyncSessionFactory() as session:
             async with session.begin():
@@ -85,6 +89,10 @@ class DocumentProcessingWorker:
 
                 if job is not None:
                     job_id = job.id
+                    claim_token = job.claim_token
+
+                    if claim_token is None:
+                        raise RuntimeError(f"Claimed job {job_id} has no ownership token")
 
         # The transaction has committed here.
         # Never hold database row locks while parsing documents.
@@ -92,13 +100,26 @@ class DocumentProcessingWorker:
         if job_id is None:
             return False
 
-        logger.info("Claimed processing job: %s", job_id)
+        logger.info(
+            "Claimed processing job: %s (claim token: %s)",
+            job_id,
+            claim_token,
+        )
 
-        async with AsyncSessionFactory() as session:
-            result = await self.processing_service.process_claimed_job(
-                session=session,
-                job_id=job_id,
+        try:
+            async with AsyncSessionFactory() as session:
+                result = await self.processing_service.process_claimed_job(
+                    session=session,
+                    job_id=job_id,
+                    claim_token=claim_token,
+                )
+
+        except LostJobOwnershipError:
+            logger.info(
+                "Worker lost ownership of processing job %s. Discarding stale execution.",
+                job_id,
             )
+            return True
 
         logger.info(
             "Processing job %s finished with status: %s",

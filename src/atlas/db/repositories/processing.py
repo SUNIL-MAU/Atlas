@@ -59,6 +59,7 @@ class ProcessingJobRepository:
         validate_transition(job.status, "processing")
 
         job.status = "processing"
+        job.claim_token = uuid.uuid4()
         job.started_at = datetime.now(UTC)
         job.error_code = None
         job.error_message = None
@@ -110,6 +111,7 @@ class ProcessingJobRepository:
             validate_transition(job.status, "timed_out")
 
             job.status = "timed_out"
+            job.claim_token = None
             job.completed_at = now
             job.error_code = "WORKER_TIMEOUT"
             job.error_message = (

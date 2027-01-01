@@ -17,6 +17,7 @@ async def create_processing_job(
     """Create a document version and an already-claimed processing job."""
 
     unique_id = uuid.uuid4().hex
+    claim_token = uuid.uuid4()
 
     document = Document(
         filename=f"service-retry-{unique_id}.txt",
@@ -39,6 +40,7 @@ async def create_processing_job(
         document_version_id=version.id,
         attempt_number=attempt_number,
         status="processing",
+        claim_token=claim_token,
     )
     session.add(job)
     await session.flush()
@@ -76,6 +78,7 @@ async def test_retryable_io_error_schedules_retry(
     )
 
     job = await create_processing_job(db_session)
+    claim_token = job.claim_token
     await db_session.commit()
 
     service = ProcessingService()
@@ -92,10 +95,12 @@ async def test_retryable_io_error_schedules_retry(
     result = await service.process_claimed_job(
         session=db_session,
         job_id=job.id,
+        claim_token=claim_token,
     )
 
     assert result.status == "retrying"
     assert result.error_code == "OSError"
+    assert result.claim_token is None
     assert result.next_retry_at is not None
 
 
@@ -117,6 +122,7 @@ async def test_missing_source_file_is_not_retried(
         db_session,
         storage_path="missing.txt",
     )
+    claim_token = job.claim_token
     await db_session.commit()
 
     service = ProcessingService()
@@ -124,10 +130,12 @@ async def test_missing_source_file_is_not_retried(
     result = await service.process_claimed_job(
         session=db_session,
         job_id=job.id,
+        claim_token=claim_token,
     )
 
     assert result.status == "failed"
     assert result.error_code == "FileNotFoundError"
+    assert result.claim_token is None
     assert result.next_retry_at is None
 
 
@@ -164,7 +172,7 @@ async def test_retryable_error_does_not_exceed_max_attempts(
         db_session,
         attempt_number=3,
     )
-
+    claim_token = job.claim_token
     await db_session.commit()
 
     service = ProcessingService()
@@ -181,10 +189,12 @@ async def test_retryable_error_does_not_exceed_max_attempts(
     result = await service.process_claimed_job(
         session=db_session,
         job_id=job.id,
+        claim_token=claim_token,
     )
 
     assert result.status == "failed"
     assert result.error_code == "OSError"
+    assert result.claim_token is None
     assert result.next_retry_at is None
 
 
@@ -206,7 +216,9 @@ async def test_value_error_is_not_retried(
     )
 
     job = await create_processing_job(db_session)
+    claim_token = job.claim_token
     await db_session.commit()
+
     service = ProcessingService()
 
     def raise_invalid_document_error(path: Path):
@@ -221,8 +233,10 @@ async def test_value_error_is_not_retried(
     result = await service.process_claimed_job(
         session=db_session,
         job_id=job.id,
+        claim_token=claim_token,
     )
 
     assert result.status == "failed"
     assert result.error_code == "ValueError"
+    assert result.claim_token is None
     assert result.next_retry_at is None

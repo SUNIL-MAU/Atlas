@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -13,6 +14,10 @@ from atlas.db.repositories.extracted_block import ExtractedBlockRepository
 from atlas.db.repositories.processing import ProcessingJobRepository
 from atlas.documents.lifecycle import validate_transition
 from atlas.documents.parsing import DocumentParser
+
+
+class LostJobOwnershipError(Exception):
+    """Raised when a worker attempts to process a job it no longer owns."""
 
 
 class ProcessingService:
@@ -32,6 +37,34 @@ class ProcessingService:
             raise FileNotFoundError(f"Original document not found: {storage_path}")
 
         return file_path
+
+    async def _get_owned_job_for_update(
+        self,
+        session: AsyncSession,
+        job_id: uuid.UUID,
+        claim_token: uuid.UUID,
+    ) -> DocumentProcessingJob:
+        """
+        Lock the processing job and verify that the worker
+        still owns the current processing attempt.
+        """
+
+        result = await session.execute(
+            select(DocumentProcessingJob)
+            .where(DocumentProcessingJob.id == job_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        job = result.scalar_one_or_none()
+
+        if job is None:
+            raise RuntimeError(f"Processing job not found: {job_id}")
+
+        if job.status != "processing" or job.claim_token != claim_token:
+            raise LostJobOwnershipError(f"Worker lost ownership of processing job: {job_id}")
+
+        return job
 
     async def _transition(
         self,
@@ -61,6 +94,7 @@ class ProcessingService:
             "timed_out",
         }:
             job.completed_at = now
+            job.claim_token = None
 
         await session.flush()
 
@@ -68,6 +102,7 @@ class ProcessingService:
         self,
         session: AsyncSession,
         job_id: uuid.UUID,
+        claim_token: uuid.UUID,
     ) -> DocumentProcessingJob:
         """
         Execute an existing job that has already been claimed
@@ -84,8 +119,8 @@ class ProcessingService:
         if job is None:
             raise RuntimeError(f"Processing job not found: {job_id}")
 
-        if job.status != "processing":
-            raise ValueError(f"Cannot execute job with status: {job.status}")
+        if job.status != "processing" or job.claim_token != claim_token:
+            raise LostJobOwnershipError(f"Worker does not own processing job: {job_id}")
 
         try:
             # 1. Retrieve the associated document version.
@@ -111,6 +146,13 @@ class ProcessingService:
 
             extracted_text = extracted_document.full_text
             extracted_char_count = len(extracted_text)
+
+            # Reacquire the job under a row lock and verify ownership.
+            job = await self._get_owned_job_for_update(
+                session=session,
+                job_id=job_id,
+                claim_token=claim_token,
+            )
 
             # 4. Record parser information.
             job.parser_name = self._parser_name(file_type)
@@ -149,6 +191,10 @@ class ProcessingService:
 
             return job
 
+        except LostJobOwnershipError:
+            await session.rollback()
+            raise
+
         except Exception as exc:
             # Database failures are not document-processing failures.
             # Roll back and let the worker handle the infrastructure error.
@@ -160,10 +206,15 @@ class ProcessingService:
             await session.rollback()
 
             # Reload the job because rollback expires the previous ORM state.
-            failed_job = await self.job_repository.get_by_id(
-                session=session,
-                job_id=job_id,
-            )
+            try:
+                failed_job = await self._get_owned_job_for_update(
+                    session=session,
+                    job_id=job_id,
+                    claim_token=claim_token,
+                )
+            except LostJobOwnershipError:
+                await session.rollback()
+                raise
 
             if failed_job is None:
                 raise RuntimeError("Processing job disappeared during execution") from exc
@@ -211,6 +262,8 @@ class ProcessingService:
         )
 
         job_id = job.id
+        claim_token = uuid.uuid4()
+        job.claim_token = claim_token
 
         await self._transition(
             session=session,
@@ -223,6 +276,7 @@ class ProcessingService:
         return await self.process_claimed_job(
             session=session,
             job_id=job_id,
+            claim_token=claim_token,
         )
 
     @staticmethod
